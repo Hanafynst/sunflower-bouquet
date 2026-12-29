@@ -49,7 +49,7 @@ attribute vec2 aPos; attribute vec2 aCenter; attribute vec3 aColor;
 attribute float aKind;
 uniform float uGrow, uBloom, uGolden, uTime, uUnit, uPoint;
 uniform vec2 uCenter, uRes;
-varying vec3 vColor; varying float vFade;
+varying vec3 vColor; varying float vFade; varying float vGlyph;
 void main() {
   vec2 pos = aPos;
   float fade = 1.0;
@@ -57,9 +57,9 @@ void main() {
     float open = mix(0.16, 1.0, uBloom);
     pos = aCenter + (aPos - aCenter) * open;
     pos.y -= (1.0 - uGrow) * 0.55;
-    fade = smoothstep(0.25, 0.75, uGrow);
+    fade = smoothstep(0.10, 0.45, uGrow);
   } else if (aKind > 1.5) {
-    fade = smoothstep(0.55, 0.85, uGrow);
+    fade = smoothstep(0.72, 0.97, uGrow);
   } else {
     float edge = -1.55 + uGrow * 3.3;
     fade = 1.0 - smoothstep(edge - 0.12, edge + 0.05, aPos.y);
@@ -73,10 +73,11 @@ void main() {
   vec3 gold = aColor * vec3(1.15, 0.82, 0.42) + vec3(0.10, 0.05, 0.0);
   vColor = mix(aColor, gold, uGolden * (aKind > 0.5 ? 0.85 : 0.45));
   vFade = fade;
+  vGlyph = floor(fract(sin(dot(aPos, vec2(127.1, 311.7))) * 43758.5453) * 8.0);
 }`;
 const FS = `
 precision mediump float;
-varying vec3 vColor; varying float vFade;
+varying vec3 vColor; varying float vFade; varying float vGlyph;
 void main() { gl_FragColor = vec4(vColor * vFade, 1.0); }`;
 
 function compile(type, src) {
@@ -100,9 +101,26 @@ function buffer(name, data, size) {
   gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
 }
 
+const glyphCanvas = document.createElement('canvas');
+glyphCanvas.width = 256; glyphCanvas.height = 32;
+const gctx = glyphCanvas.getContext('2d');
+gctx.clearRect(0, 0, 256, 32);
+gctx.fillStyle = '#fff';
+gctx.font = 'bold 26px monospace';
+gctx.textAlign = 'center'; gctx.textBaseline = 'middle';
+'daisyblo'.split('').forEach((ch, i) => gctx.fillText(ch, i * 32 + 16, 17));
+const glyphTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, glyphTex);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glyphCanvas);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.uniform1i(gl.getUniformLocation(prog, 'uGlyphs'), 0);
+
 let N = 0, ready = false, startAt = performance.now();
 Promise.all([0,1,2,3,4,5].map(i =>
-  fetch('points.part.' + String(i).padStart(2, '0') + '?v=1').then(r => r.arrayBuffer())))
+  fetch('points.part.' + String(i).padStart(2, '0') + '?v=2').then(r => r.arrayBuffer())))
   .then(parts => {
   const total = parts.reduce((a, p) => a + p.byteLength, 0);
   const buf = new ArrayBuffer(total);
@@ -173,17 +191,17 @@ function drawFx(t, golden) {
 
 function draw(t) {
   const [grow, bloom, golden] = phases(t);
-  const unit = Math.min(W / 2.35, H / 3.05);
+  const unit = Math.min(W / 3.35, H / 4.35);
   gl.clearColor(0, 0, 0, 1);
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT);
   if (ready) {
     gl.uniform1f(U.uGrow, grow);
     gl.uniform1f(U.uBloom, bloom);
     gl.uniform1f(U.uGolden, golden);
     gl.uniform1f(U.uTime, t);
     gl.uniform1f(U.uUnit, unit * DPR);
-    gl.uniform1f(U.uPoint, Math.max(2.6, unit * 0.0145) * DPR);
-    gl.uniform2f(U.uCenter, W / 2 * DPR, H * 0.50 * DPR);
+    gl.uniform1f(U.uPoint, Math.max(3.2, unit * 0.021) * DPR);
+    gl.uniform2f(U.uCenter, W / 2 * DPR, H * 0.455 * DPR);
     gl.uniform2f(U.uRes, W * DPR, H * DPR);
     gl.drawArrays(gl.POINTS, 0, N);
   }
