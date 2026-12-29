@@ -16,10 +16,11 @@
 <canvas id="fx"></canvas>
 <script>
 "use strict";
-// Daisy bouquet, dense pixel cloud from a studio photo.
-// Timeline like the reference: stems and buds rise with golden light,
-// the twelve daisies open at dawn, daylight holds, evening turns them
-// golden and half-closed, then morning opens them again. Loops.
+// The bouquet itself is the exact render of the original 832-line
+// daisy_bouquet.py (open and closed states), crossfaded in WebGL.
+// Timeline from the reference video: golden buds rise, daisies open
+// white at dawn, daylight holds, evening closes them golden, then
+// morning opens them again. Loops every 15 seconds.
 
 let seed = 20261229;
 function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
@@ -35,51 +36,63 @@ function keyframe(t, keys) {
 const DURATION = 15;
 function phases(t) {
   const grow   = keyframe(t, [[0,0],[1.8,1],[15,1]]);
-  const bloom  = keyframe(t, [[0,0],[1.2,0],[2.6,1],[7.5,1],[9.5,0.12],[10.5,0.12],[12.5,1],[15,1]]);
+  const bloom  = keyframe(t, [[0,0],[1.2,0],[2.6,1],[7.5,1],[9.5,0],[10.5,0],[12.5,1],[15,1]]);
   const golden = keyframe(t, [[0,1],[1.8,0.9],[3.0,0],[7.5,0],[9.5,1],[10.5,1],[12.5,0],[15,0]]);
   return [grow, bloom, golden];
 }
 
 const glCanvas = document.getElementById('gl');
-const gl = glCanvas.getContext('webgl', { antialias: false, depth: true });
+const gl = glCanvas.getContext('webgl', { antialias: false });
 const fx = document.getElementById('fx'), fxCtx = fx.getContext('2d');
 
 const VS = `
-attribute vec2 aPos; attribute vec3 aColorA; attribute vec3 aColorB;
-attribute float aKind;
-uniform float uGrow, uBloom, uGolden, uTime, uUnit, uPoint;
-uniform vec2 uCenter, uRes;
-varying vec3 vColor; varying float vFade;
-void main() {
-  vec2 pos = aPos;
-  vec3 color = mix(aColorB, aColorA, uBloom);
-  float fade = 1.0;
-  if (aKind > 0.5 && aKind < 1.5) {
-    pos = mix(vec2(0.0, 0.18), pos, mix(0.52, 1.0, uGrow));
-    pos.y -= (1.0 - uGrow) * 0.38;
-    fade = smoothstep(0.05, 0.42, uGrow);
-  } else if (aKind > 1.5) {
-    fade = smoothstep(0.35, 0.78, uGrow);
-  } else {
-    float edge = -1.32 + uGrow * 4.4;
-    fade = 1.0 - smoothstep(edge - 0.10, edge + 0.05, aPos.y);
-  }
-  pos.x += 0.004 * sin(uTime * 1.3 + aPos.y * 2.2);
-  vec2 sp = vec2(uCenter.x + pos.x * uUnit, uCenter.y - pos.y * uUnit);
-  gl_Position = vec4(sp.x / uRes.x * 2.0 - 1.0,
-                     1.0 - sp.y / uRes.y * 2.0, 0.0, 1.0);
-  float bright = max(color.r, max(color.g, color.b));
-  gl_PointSize = (fade <= 0.01 || bright < 0.10) ? 0.0 : uPoint;
-  float lum = dot(color, vec3(0.30, 0.59, 0.11));
-  vec3 gold = vec3(1.0, 0.60, 0.20) * (lum * 1.35 + 0.10);
-  float gAmt = uGolden * ((aKind > 0.5 && aKind < 1.5) ? 0.85 : 0.45);
-  vColor = mix(color, gold, gAmt);
-  vFade = fade;
-}`;
+attribute vec2 aClip;
+varying vec2 vClip;
+void main() { vClip = aClip; gl_Position = vec4(aClip, 0.0, 1.0); }`;
 const FS = `
-precision mediump float;
-varying vec3 vColor; varying float vFade; varying float vGlyph;
-void main() { gl_FragColor = vec4(vColor, vFade); }`;
+precision highp float;
+uniform sampler2D uOpen, uClosed;
+uniform float uGrow, uBloom, uGolden, uTime;
+uniform vec2 uRes;
+varying vec2 vClip;
+void main() {
+  // bouquet box: image aspect 1000x1540, centred, reference framing
+  float boxH = min(uRes.y * 0.86, uRes.x * 1.54 / 0.72);
+  float boxW = boxH * 1000.0 / 1540.0;
+  vec2 px = vec2((vClip.x * 0.5 + 0.5) * uRes.x,
+                 (0.5 - vClip.y * 0.5) * uRes.y);
+  vec2 origin = vec2((uRes.x - boxW) * 0.5, uRes.y * 0.055);
+  vec2 uv = (px - origin) / vec2(boxW, boxH);
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return;
+  }
+  // young bouquet sits lower and smaller, rising as it grows
+  vec2 centre = vec2(0.5, 0.42);
+  float scale = mix(0.62, 1.0, uGrow);
+  vec2 suv = centre + (uv - centre) / scale;
+  suv.y += (1.0 - uGrow) * 0.30;
+  suv.x += 0.0016 * sin(uTime * 1.3 + uv.y * 6.0);
+  if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) {
+    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return;
+  }
+  vec3 open = texture2D(uOpen, suv).rgb;
+  vec3 closed = texture2D(uClosed, suv).rgb;
+  vec3 color = mix(closed, open, uBloom);
+  // stems grow upward first, bow forms after
+  float stemEdge = mix(1.02, -0.05, smoothstep(0.0, 0.62, uGrow));
+  float reveal = smoothstep(stemEdge - 0.06, stemEdge + 0.02, suv.y);
+  float green = step(color.r + 0.07, color.g) * step(color.b + 0.07, color.g);
+  float bowZone = smoothstep(0.50, 0.58, suv.y) * (1.0 - green);
+  float bowFade = mix(1.0, smoothstep(0.35, 0.80, uGrow), bowZone);
+  float flowerFade = mix(1.0, smoothstep(0.04, 0.40, uGrow),
+                         1.0 - smoothstep(0.46, 0.56, suv.y));
+  float lum = dot(color, vec3(0.30, 0.59, 0.11));
+  vec3 gold = vec3(1.0, 0.60, 0.20) * lum * 1.45;
+  float flowerZone = 1.0 - smoothstep(0.46, 0.60, suv.y);
+  color = mix(color, gold, uGolden * mix(0.40, 0.85, flowerZone));
+  color *= reveal * bowFade * flowerFade;
+  gl_FragColor = vec4(color, 1.0);
+}`;
 
 function compile(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -91,64 +104,41 @@ gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
 gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(prog); gl.useProgram(prog);
 const U = {};
-for (const n of ['uGrow','uBloom','uGolden','uTime','uUnit','uPoint','uCenter','uRes'])
+for (const n of ['uOpen','uClosed','uGrow','uBloom','uGolden','uTime','uRes'])
   U[n] = gl.getUniformLocation(prog, n);
-function buffer(name, data, size) {
-  const loc = gl.getAttribLocation(prog, name);
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(loc);
-  gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+const quad = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, 'aClip');
+gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+function loadTexture(unit, src) {
+  const tex = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+                new Uint8Array([0,0,0,255]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const img = new Image();
+  img.onload = () => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    startAt = performance.now();
+  };
+  img.src = src;
 }
+loadTexture(0, 'open.webp?v=4');
+loadTexture(1, 'closed.webp?v=4');
+gl.uniform1i(U.uOpen, 0);
+gl.uniform1i(U.uClosed, 1);
 
-const glyphCanvas = document.createElement('canvas');
-glyphCanvas.width = 256; glyphCanvas.height = 32;
-const gctx = glyphCanvas.getContext('2d');
-gctx.clearRect(0, 0, 256, 32);
-gctx.fillStyle = '#fff';
-gctx.font = 'bold 26px monospace';
-gctx.textAlign = 'center'; gctx.textBaseline = 'middle';
-'daisyblo'.split('').forEach((ch, i) => gctx.fillText(ch, i * 32 + 16, 17));
-const glyphTex = gl.createTexture();
-gl.bindTexture(gl.TEXTURE_2D, glyphTex);
-gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, glyphCanvas);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-gl.uniform1i(gl.getUniformLocation(prog, 'uGlyphs'), 0);
-
-let N = 0, ready = false, startAt = performance.now();
-Promise.all([0,1,2,3,4,5].map(i =>
-  fetch('points.part.' + String(i).padStart(2, '0') + '?v=4').then(r => r.arrayBuffer())))
-  .then(parts => {
-  const total = parts.reduce((a, p) => a + p.byteLength, 0);
-  const buf = new ArrayBuffer(total);
-  const all = new Uint8Array(buf);
-  let off = 0;
-  for (const p of parts) { all.set(new Uint8Array(p), off); off += p.byteLength; }
-  const bytes = new Uint8Array(buf);
-  const view = new DataView(buf);
-  N = bytes.length / 12;
-  const pos = new Float32Array(N * 2), center = new Float32Array(N * 3);
-  const color = new Float32Array(N * 3), kind = new Float32Array(N);
-  for (let i = 0; i < N; i++) {
-    const o = i * 12;
-    pos.set([view.getInt16(o, true) / 1000, view.getInt16(o + 2, true) / 1000], i * 2);
-    center.set([bytes[o + 7] / 255, bytes[o + 8] / 255, bytes[o + 9] / 255], i * 3);
-    color.set([bytes[o + 4] / 255, bytes[o + 5] / 255, bytes[o + 6] / 255], i * 3);
-    kind[i] = bytes[o + 10];
-  }
-  buffer('aPos', pos, 2);
-  buffer('aColorB', center, 3);
-  buffer('aColorA', color, 3);
-  buffer('aKind', kind, 1);
-  ready = true;
-  startAt = performance.now();
-});
-
-let W = 0, H = 0, DPR = 1;
+let W = 0, H = 0, DPR = 1, startAt = performance.now();
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   W = innerWidth; H = innerHeight;
@@ -159,7 +149,6 @@ function resize() {
 addEventListener('resize', resize); resize();
 addEventListener('pointerdown', () => { startAt = performance.now(); });
 
-// drifting petals, golden motes, sparkles
 const petals = Array.from({length: 22}, () => ({
   x: rnd(), y: rnd(), s: 5 + rnd() * 8, v: 0.008 + rnd() * 0.014,
   ph: rnd() * 6.28, rot: rnd() * 6.28 }));
@@ -192,20 +181,12 @@ function drawFx(t, golden) {
 
 function draw(t) {
   const [grow, bloom, golden] = phases(t);
-  const unit = Math.min(W / 2.55, H / 3.15);
-  gl.clearColor(0, 0, 0, 1);
-  gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.clear(gl.COLOR_BUFFER_BIT);
-  if (ready) {
-    gl.uniform1f(U.uGrow, grow);
-    gl.uniform1f(U.uBloom, bloom);
-    gl.uniform1f(U.uGolden, golden);
-    gl.uniform1f(U.uTime, t);
-    gl.uniform1f(U.uUnit, unit * DPR);
-    gl.uniform1f(U.uPoint, Math.max(3.0, unit * 0.017) * DPR);
-    gl.uniform2f(U.uCenter, W / 2 * DPR, H * 0.455 * DPR);
-    gl.uniform2f(U.uRes, W * DPR, H * DPR);
-    gl.drawArrays(gl.POINTS, 0, N);
-  }
+  gl.uniform1f(U.uGrow, grow);
+  gl.uniform1f(U.uBloom, bloom);
+  gl.uniform1f(U.uGolden, golden);
+  gl.uniform1f(U.uTime, t);
+  gl.uniform2f(U.uRes, W * DPR, H * DPR);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   drawFx(t, golden);
 }
 
