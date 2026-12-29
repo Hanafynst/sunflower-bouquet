@@ -38,8 +38,8 @@ function keyframe(t, keys) {
 const DURATION = 15.5;
 function camera(t) {
   const scale = keyframe(t, [[0,1],[6,1],[8.6,2.85],[12,3.0],[14,1],[15.5,1]]);
-  const focus = keyframe(t, [[0,[0,0.02]],[6,[0,0.02]],[8.6,[0,0.52]],
-                             [12,[0,0.52]],[14,[0,0.02]],[15.5,[0,0.02]]]);
+  const focus = keyframe(t, [[0,[0,0]],[6,[0,0]],[8.6,[0.04,0.46]],
+                             [10.5,[0.09,0.43]],[12,[0.0,0.46]],[14,[0,0]],[15.5,[0,0]]]);
   return [scale, focus];
 }
 function butterflyState(t) {
@@ -63,7 +63,7 @@ const glCanvas = document.getElementById('gl');
 const gl = glCanvas.getContext('webgl', { antialias: false, depth: true });
 const fx = document.getElementById('fx'), fxCtx = fx.getContext('2d');
 const butterflyImg = new Image();
-butterflyImg.src = 'butterfly.png?v=6';
+butterflyImg.src = 'butterfly.png?v=7';
 
 const VS = `
 attribute vec3 aTarget; attribute vec3 aStart; attribute vec3 aColor;
@@ -87,7 +87,7 @@ void main() {
                      1.0 - sp.y / uRes.y * 2.0,
                      -rz * 0.25, 1.0);
   gl_PointSize = (u <= 0.0) ? 0.0
-    : uPoint * (0.75 + 0.30 * uScale) * (0.5 + 0.5 * u) * persp;
+    : uPoint * (0.62 + 0.55 * uScale) * (0.5 + 0.5 * u) * persp;
   vFade = clamp(u * 1.7, 0.16, 1.0);
   vColor = aColor * (0.70 + 0.42 * clamp(rz * 0.65 + 0.5, 0.0, 1.0));
 }`;
@@ -124,7 +124,7 @@ function buffer(name, data, size) {
 
 let N = 0, ready = false, startAt = performance.now();
 Promise.all([0,1,2,3].map(i =>
-  fetch('points.part.' + String(i).padStart(2, '0') + '?v=6').then(r => r.arrayBuffer())))
+  fetch('points.part.' + String(i).padStart(2, '0') + '?v=7').then(r => r.arrayBuffer())))
   .then(parts => {
   const total = parts.reduce((a, p) => a + p.byteLength, 0);
   const buf = new ArrayBuffer(total);
@@ -133,20 +133,23 @@ Promise.all([0,1,2,3].map(i =>
   for (const p of parts) { all.set(new Uint8Array(p), off); off += p.byteLength; }
   const bytes = new Uint8Array(buf);
   const view = new DataView(buf);
-  N = bytes.length / 10;
+  N = bytes.length / 9;
   const target = new Float32Array(N * 3), start = new Float32Array(N * 3);
   const color = new Float32Array(N * 3), delay = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    const o = i * 10;
+    const o = i * 9;
     const x = view.getInt16(o, true) / 1000;
     const y = view.getInt16(o + 2, true) / 1000;
-    const z = view.getInt16(o + 4, true) / 1000;
-    target.set([x + rr(-0.0035, 0.0035), y + rr(-0.0035, 0.0035), z], i * 3);
+    let z = bytes[o + 4] / 255;
+    const dome = Math.max(0, 1 - (x / 1.12) ** 2 - ((y - 0.45) / 1.0) ** 2);
+    const cone = Math.max(0, 1 - (x / 1.08) ** 2);
+    z += (y > -0.1 ? dome * 0.48 : cone * 0.26);
+    target.set([x + rr(-0.002, 0.002), y + rr(-0.002, 0.002), z], i * 3);
     const a = rr(0, Math.PI * 2), rad = rr(0.35, 1.55);
     start.set([Math.cos(a) * rad, Math.sin(a) * rad * 0.85 + rr(-0.25, 0.45),
                rr(-0.3, 0.5)], i * 3);
-    color.set([bytes[o + 6] / 255, bytes[o + 7] / 255, bytes[o + 8] / 255], i * 3);
-    delay[i] = bytes[o + 9] / 60;
+    color.set([bytes[o + 5] / 255, bytes[o + 6] / 255, bytes[o + 7] / 255], i * 3);
+    delay[i] = bytes[o + 8] / 60;
   }
   buffer('aTarget', target, 3);
   buffer('aStart', start, 3);
@@ -204,10 +207,10 @@ function drawButterfly(t, unit, scale, focus, cx, cy) {
 
 function draw(t) {
   const [scale, focus] = camera(t);
-  const yaw = -0.70 + t * 0.42;
+  const yaw = 0.58 * Math.sin(Math.max(0, t - 2.6) * 0.52) * smooth(1.5, 3.2, t);
   const baseUnit = Math.min(W / 2.42, H / 3.15);
   const unit = baseUnit * scale;
-  const cx = W / 2, cy = H * 0.50;
+  const cx = W / 2 - Math.sin(yaw) * unit * 0.30, cy = H * 0.50;
   gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   if (ready) {
@@ -215,7 +218,7 @@ function draw(t) {
     gl.uniform1f(U.uScale, scale);
     gl.uniform1f(U.uYaw, yaw);
     gl.uniform1f(U.uUnit, unit * DPR);
-    gl.uniform1f(U.uPoint, Math.max(2.8, baseUnit * 0.019) * DPR);
+    gl.uniform1f(U.uPoint, Math.max(2.6, baseUnit * 0.0145) * DPR);
     gl.uniform2f(U.uFocus, focus[0], focus[1]);
     gl.uniform2f(U.uCenter, cx * DPR, cy * DPR);
     gl.uniform2f(U.uRes, W * DPR, H * DPR);
