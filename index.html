@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache">
 <title>Buket Bunga Matahari</title>
 <style>
   html, body { margin:0; padding:0; background:#000; height:100%; overflow:hidden; }
@@ -15,202 +16,15 @@
 <canvas id="fx"></canvas>
 <script>
 "use strict";
-// Sunflower bouquet, point-cloud style: particles assemble the pink wrap,
-// sunflowers materialise on the dome, a blue butterfly orbits, the camera
-// pushes in to the hero sunflower and pulls back. Flower only, no UI.
+// Photoreal sunflower bouquet as a living point cloud: ~74k coloured
+// points sampled from a studio bouquet photo assemble from a swirling
+// cloud (wrap first, then the flower dome), a blue morpho butterfly
+// orbits it, the camera pushes in to the hero sunflower and pulls back.
 
 let seed = 20261229;
 function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
 function rr(a, b) { return a + rnd() * (b - a); }
-function gauss() { return (rnd() + rnd() + rnd() - 1.5) / 1.5; }
-function shade(c, f) { return [Math.min(1, c[0]*f), Math.min(1, c[1]*f), Math.min(1, c[2]*f)]; }
-function mixc(a, b, t) { return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t]; }
-const C = h => [parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255];
 
-// ---------------- point cloud ----------------
-const P = { target:[], start:[], color:[], delay:[], size:[] };
-function add(x, y, z, c, delay, size) {
-  P.target.push(x, y, z);
-  // scattered start: a wide swirling cloud around the bouquet
-  const a = rr(0, Math.PI*2), rad = rr(0.35, 1.35);
-  P.start.push(Math.cos(a)*rad, 0.1 + Math.sin(a)*rad*0.75 + rr(-0.3, 0.5), z + gauss()*0.5);
-  P.color.push(c[0], c[1], c[2]);
-  P.delay.push(delay);
-  P.size.push(size || 1);
-}
-
-// pink paper wrap: convex cone, scalloped rim, tied knot, skirt
-function buildWrap() {
-  const top = C('#e8a7ba'), mid = C('#cf7d97'), low = C('#a85672');
-  for (let i = 0; i < 56000; i++) {
-    const v = Math.pow(rnd(), 0.9);                    // 0 rim -> 1 knot
-    const half = 1.10 * Math.pow(1 - v, 0.80) + 0.085;
-    const x = rr(-half, half);
-    const edge = Math.abs(x) / half;
-    let y = 0.24 - v * 1.14;
-    y -= 0.10 * edge * edge * (1 - v);                 // rim corners droop
-    y += 0.018 * Math.sin(x * 14) * (1 - v);           // scalloped rim
-    const z = -0.28 + 0.62 * (1 - edge*edge) * (1 - v*0.5);
-    const fold = 0.78 + 0.34 * Math.abs(Math.sin(Math.atan2(x, 1.3 - v) * 6.5 + 0.4));
-    const light = 1.06 - 0.25 * edge + 0.10 * Math.max(0, -x);
-    let base = v < 0.45 ? mixc(top, mid, v/0.45) : mixc(mid, low, (v-0.45)/0.55);
-    add(x, y, z, shade(base, fold * light * rr(0.94, 1.05)),
-        0.30 + (1 - v) * 1.05 + rr(0, 0.18), 1.15);
-  }
-  // pale inner lip peeking behind the flower dome
-  for (let i = 0; i < 3500; i++) {
-    const a = rr(0, Math.PI), r = rr(0.86, 1.08);
-    const x = Math.cos(a) * r, y = 0.26 + Math.sin(a) * 0.20 * r;
-    add(x, y, -0.18 + 0.3 * Math.sin(a), shade(C('#f2ccd6'), rr(0.9, 1.04)),
-        1.55 + rr(0, 0.45), 1.1);
-  }
-  // skirt below the knot
-  for (let i = 0; i < 7000; i++) {
-    const v = rnd(), half = 0.12 + 0.27 * v;
-    const x = rr(-half, half);
-    const y = -0.92 - v * 0.36 + 0.02 * Math.sin(x * 26) * v;
-    const fold = 0.80 + 0.32 * Math.abs(Math.sin(x * 20 + 0.5));
-    add(x, y, 0.02 + 0.22 * (1 - (x/half)*(x/half)),
-        shade(mixc(mid, low, v*0.7), fold * rr(0.92, 1.05)), 0.12 + rr(0, 0.3), 1.15);
-  }
-  // white ribbon bow
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 1500; i++) {
-      const u = rnd(), ang = side * (0.45 + u * 0.85), rad = 0.04 + u * 0.23;
-      const x = Math.sin(ang) * rad * 1.3;
-      const y = -0.90 + Math.cos(ang) * rad * 0.6 + gauss() * 0.035;
-      add(x, y, 0.40 + 0.05 * Math.sin(u * Math.PI),
-          shade(C('#f7f1ec'), rr(0.84, 1.0)), 0.55 + rr(0, 0.3), 1.05);
-    }
-    for (let i = 0; i < 500; i++) {                    // ribbon tails
-      const u = rnd();
-      add(side * (0.05 + u * 0.13) + gauss() * 0.02, -0.94 - u * 0.20,
-          0.38, shade(C('#efe6e0'), rr(0.82, 0.98)), 0.6 + rr(0, 0.3), 1.05);
-    }
-  }
-  for (let i = 0; i < 500; i++)
-    add(gauss() * 0.045, -0.90 + gauss() * 0.045, 0.46,
-        shade(C('#fbf7f3'), rr(0.88, 1.0)), 0.5 + rr(0, 0.3), 1.05);
-}
-
-function sunflower(cx, cy, cz, radius, tiltX, tiltY, delay0, hero) {
-  const cosx = Math.cos(tiltX), sinx = Math.sin(tiltX);
-  const cosy = Math.cos(tiltY), siny = Math.sin(tiltY);
-  function place(lx, ly, lz) {
-    const x = lx * cosy + lz * siny;
-    let z = -lx * siny + lz * cosy;
-    const y = ly * cosx - z * sinx;
-    z = ly * sinx + z * cosx;
-    return [cx + x, cy + y, cz + z];
-  }
-  const phase = rr(0, Math.PI * 2);
-  // sepals
-  for (let i = 0; i < 20; i++) {
-    const a = phase + i / 20 * Math.PI * 2 + 0.16;
-    for (let j = 0; j < (hero ? 26 : 16); j++) {
-      const u = rr(0.42, 0.95), w = gauss() * 0.055 * (1 - u * 0.5);
-      const [x, y, z] = place((Math.cos(a)*u - Math.sin(a)*w) * radius,
-                              (Math.sin(a)*u + Math.cos(a)*w) * radius, -0.06 * radius);
-      add(x, y, z, shade(C('#2f5c28'), rr(0.7, 1.25)), delay0 + rr(0, 0.3), 1.1);
-    }
-  }
-  // petals: two filled rings, orange base -> gold -> yellow tip
-  const petalBase = C('#e87c10'), petalMid = C('#f7b216'), petalTip = C('#ffd94a');
-  for (const [r0, r1, count, zoff] of [[0.30, 1.0, 24, 0], [0.28, 0.80, 18, 0.035]]) {
-    for (let i = 0; i < count; i++) {
-      const a = phase + (i + (zoff ? 0.5 : 0)) / count * Math.PI * 2;
-      const lean = rr(-0.05, 0.05), curl = rr(0.06, 0.16);
-      const samples = hero ? 110 : 70;
-      for (let j = 0; j < samples; j++) {
-        const u = Math.pow(rnd(), 0.75);
-        const rad = (r0 + (r1 - r0) * u) * radius;
-        const width = 0.20 * radius * Math.sin(Math.PI * Math.min(u * 1.12, 1));
-        const off = gauss() * width * 0.62;
-        const aa = a + lean * u;
-        const lx = Math.cos(aa) * rad - Math.sin(aa) * off;
-        const ly = Math.sin(aa) * rad + Math.cos(aa) * off;
-        const lz = (curl * Math.sin(u * Math.PI) - 0.06 * u * u) * radius + zoff * radius;
-        const [x, y, z] = place(lx, ly, lz);
-        let base = u < 0.4 ? mixc(petalBase, petalMid, u / 0.4)
-                           : mixc(petalMid, petalTip, (u - 0.4) / 0.6);
-        const across = Math.min(Math.abs(off) / Math.max(width, 1e-6), 1);
-        const stripe = 1.08 - 0.30 * across;           // bright centre stripe
-        add(x, y, z, shade(base, stripe * rr(0.92, 1.06)),
-            delay0 + 0.12 + u * 0.32 + rr(0, 0.16), 1.12);
-      }
-    }
-  }
-  // centre disk: domed, golden floret rim, dark seeded middle
-  const diskN = hero ? 3200 : 1900;
-  for (let i = 0; i < diskN; i++) {
-    const a = rr(0, Math.PI * 2), r = 0.35 * radius * Math.sqrt(rnd());
-    const lx = Math.cos(a) * r, ly = Math.sin(a) * r;
-    const lz = 0.11 * radius * (1 - (r / (0.35 * radius)) ** 2) + 0.045 * radius;
-    const [x, y, z] = place(lx, ly, lz);
-    const ring = r / (0.35 * radius);
-    let base;
-    if (ring > 0.84) base = C('#a86a1e');
-    else if (ring > 0.68) base = C('#7a4a16');
-    else if (rnd() < 0.14) base = C('#c98f3a');
-    else if (rnd() < 0.10) base = C('#2e1a0c');
-    else base = C('#54300f');
-    const hi = 1 + 0.18 * Math.max(0, -lx / radius) + 0.12 * Math.max(0, ly / radius);
-    add(x, y, z, shade(base, hi * rr(0.85, 1.15)), delay0 + rr(0, 0.35), 1.08);
-  }
-}
-
-function leaf(cx, cy, cz, len, angle, delay0) {
-  for (let i = 0; i < 650; i++) {
-    const u = Math.pow(rnd(), 0.85);
-    const width = 0.34 * len * Math.sin(Math.PI * Math.pow(u, 0.75));
-    const off = gauss() * width * 0.6;
-    const vein = 1.15 - 0.35 * Math.min(Math.abs(off) / Math.max(width, 1e-6), 1);
-    add(cx + Math.cos(angle) * u * len - Math.sin(angle) * off,
-        cy + Math.sin(angle) * u * len + Math.cos(angle) * off,
-        cz + 0.04 * Math.sin(u * Math.PI),
-        shade(C('#35682e'), vein * rr(0.7, 1.2)), delay0 + rr(0, 0.35), 1.1);
-  }
-}
-
-function buildDome() {
-  // dense foliage body so the dome is solid between heads
-  for (let i = 0; i < 26000; i++) {
-    const a = rr(0, Math.PI * 2), r = Math.sqrt(rnd());
-    const x = Math.cos(a) * r * 1.10, y = 0.62 + Math.sin(a) * r * 0.72;
-    if (y < 0.06) continue;
-    const base = rnd() < 0.78 ? C('#2c5527') : C('#6b4a1e');
-    add(x, y, -0.34 + 0.30 * (1 - r), shade(base, rr(0.6, 1.2)),
-        1.9 + rr(0, 0.55), 1.15);
-  }
-  for (let i = 0; i < 18; i++) {
-    const a = rr(0, Math.PI * 2), r = rr(0.6, 0.98);
-    leaf(Math.cos(a) * r * 0.95, 0.60 + Math.sin(a) * r * 0.58, -0.12,
-         rr(0.30, 0.45), a + rr(-0.45, 0.45), 1.95);
-  }
-  const flowers = [[0, 0.62, 0.46, 0.52, true]];
-  for (const [count, dist, rad, z] of [[6, 0.54, 0.38, 0.24], [8, 0.86, 0.33, 0.04], [6, 1.00, 0.28, -0.14]]) {
-    for (let i = 0; i < count; i++) {
-      const a = i / count * Math.PI * 2 + rr(-0.12, 0.12) + dist;
-      let cy = 0.62 + Math.sin(a) * dist * 0.64;
-      if (cy < 0.14) cy = 0.14 + rr(0, 0.07);
-      flowers.push([Math.cos(a) * dist * 0.98, cy, z + rr(-0.03, 0.03),
-                    rad * rr(0.9, 1.1), false]);
-    }
-  }
-  for (let i = 0; i < 6; i++) {
-    const a = rr(0, Math.PI * 2), d = rr(0.38, 0.92);
-    flowers.push([Math.cos(a) * d, 0.62 + Math.sin(a) * d * 0.62,
-                  rr(-0.02, 0.18), rr(0.16, 0.21), false]);
-  }
-  for (const [cx, cy, cz, rad, hero] of flowers)
-    sunflower(cx, cy, cz, rad, (cy - 0.62) * 0.45, -cx * 0.5,
-              2.0 + (0.5 - cz) * 0.65 + rr(0, 0.25), hero);
-}
-
-buildWrap(); buildDome();
-const N = P.delay.length;
-
-// ---------------- motion ----------------
 function smooth(a, b, x) { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); }
 function keyframe(t, keys) {
   if (t <= keys[0][0]) return keys[0][1];
@@ -223,37 +37,36 @@ function keyframe(t, keys) {
 }
 const DURATION = 15.5;
 function camera(t) {
-  const scale = keyframe(t, [[0,1],[6,1],[8.6,2.9],[12,3.05],[14,1],[15.5,1]]);
-  const focus = keyframe(t, [[0,[0,0.02]],[6,[0,0.02]],[8.6,[0,0.62]],
-                             [10.5,[0.05,0.59]],[12,[-0.04,0.62]],[14,[0,0.02]],[15.5,[0,0.02]]]);
+  const scale = keyframe(t, [[0,1],[6,1],[8.6,2.85],[12,3.0],[14,1],[15.5,1]]);
+  const focus = keyframe(t, [[0,[0,0]],[6,[0,0]],[8.6,[0.04,0.46]],
+                             [10.5,[0.09,0.43]],[12,[0.0,0.46]],[14,[0,0]],[15.5,[0,0]]]);
   return [scale, focus];
 }
-// butterfly path in stage fractions (x: 0..1 of width, y: 0..1 of height)
 function butterflyPos(t) {
-  const [x, y] = keyframe(t, [[0,[0.08,0.20]],[1,[0.40,0.52]],[2.2,[0.72,0.22]],
-    [3.4,[0.84,0.16]],[4.6,[0.70,0.11]],[5.8,[0.90,0.14]],[6.8,[1.10,0.10]],
-    [12.4,[1.10,0.10]],[13.2,[0.14,0.16]],[14.2,[0.40,0.13]],[15.5,[0.55,0.11]]]);
+  const [x, y] = keyframe(t, [[0,[0.08,0.20]],[1,[0.40,0.55]],[2.2,[0.72,0.20]],
+    [3.4,[0.84,0.15]],[4.6,[0.70,0.10]],[5.8,[0.90,0.13]],[6.8,[1.12,0.09]],
+    [12.4,[1.12,0.09]],[13.2,[0.14,0.15]],[14.2,[0.40,0.12]],[15.5,[0.55,0.10]]]);
   return [x, y + Math.sin(t * 7) * 0.006];
 }
 
-// ---------------- WebGL points ----------------
 const glCanvas = document.getElementById('gl');
 const gl = glCanvas.getContext('webgl', { antialias: false, depth: true });
 const fx = document.getElementById('fx'), fxCtx = fx.getContext('2d');
+const butterflyImg = new Image();
+butterflyImg.src = 'butterfly.png?v=3';
 
 const VS = `
 attribute vec3 aTarget; attribute vec3 aStart; attribute vec3 aColor;
-attribute float aDelay; attribute float aSize;
+attribute float aDelay;
 uniform float uTime, uScale, uYaw, uUnit, uPoint;
 uniform vec2 uFocus, uCenter, uRes;
 varying vec3 vColor; varying float vFade;
 void main() {
-  float u = clamp((uTime - aDelay) / 0.7, 0.0, 1.0);
+  float u = clamp((uTime - aDelay * 0.82) / 0.75, 0.0, 1.0);
   float e = u * u * (3.0 - 2.0 * u);
   vec3 pos = mix(aStart, aTarget, e);
-  pos.x += 0.006 * sin(uTime * 1.6 + aTarget.y * 2.2) * u;
-  pos.y += 0.004 * sin(uTime * 1.3 + aTarget.x * 2.0) * u;
-  pos.y = (pos.y - 0.02) * 1.16 + 0.02;
+  pos.x += 0.005 * sin(uTime * 1.6 + aTarget.y * 2.2) * u;
+  pos.y += 0.0035 * sin(uTime * 1.3 + aTarget.x * 2.0) * u;
   float cy = cos(uYaw), sy = sin(uYaw);
   float rx = pos.x * cy + pos.z * sy;
   float rz = -pos.x * sy + pos.z * cy;
@@ -264,8 +77,8 @@ void main() {
                      1.0 - sp.y / uRes.y * 2.0,
                      -rz * 0.25, 1.0);
   gl_PointSize = (u <= 0.0) ? 0.0
-    : aSize * uPoint * (0.75 + 0.30 * uScale) * (0.55 + 0.45 * u) * persp;
-  vFade = clamp(u * 1.7, 0.18, 1.0);
+    : uPoint * (0.75 + 0.30 * uScale) * (0.5 + 0.5 * u) * persp;
+  vFade = clamp(u * 1.7, 0.16, 1.0);
   vColor = aColor;
 }`;
 const FS = `
@@ -273,7 +86,7 @@ precision mediump float;
 varying vec3 vColor; varying float vFade;
 void main() {
   vec2 d = abs(gl_PointCoord - 0.5);
-  float a = 1.0 - smoothstep(0.42, 0.5, max(d.x, d.y));
+  float a = 1.0 - smoothstep(0.40, 0.5, max(d.x, d.y));
   if (a < 0.05) discard;
   gl_FragColor = vec4(vColor * vFade, a);
 }`;
@@ -289,23 +102,44 @@ gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
 gl.linkProgram(prog); gl.useProgram(prog);
 gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
 gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+const U = {};
+for (const n of ['uTime','uScale','uYaw','uUnit','uPoint','uFocus','uCenter','uRes'])
+  U[n] = gl.getUniformLocation(prog, n);
 
 function buffer(name, data, size) {
   const loc = gl.getAttribLocation(prog, name);
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
 }
-buffer('aTarget', P.target, 3);
-buffer('aStart', P.start, 3);
-buffer('aColor', P.color, 3);
-buffer('aDelay', P.delay, 1);
-buffer('aSize', P.size, 1);
-const U = {};
-for (const n of ['uTime','uScale','uYaw','uUnit','uPoint','uFocus','uCenter','uRes'])
-  U[n] = gl.getUniformLocation(prog, n);
+
+let N = 0, ready = false, startAt = performance.now();
+fetch('points.bin?v=3').then(r => r.arrayBuffer()).then(buf => {
+  const bytes = new Uint8Array(buf);
+  const view = new DataView(buf);
+  N = bytes.length / 9;
+  const target = new Float32Array(N * 3), start = new Float32Array(N * 3);
+  const color = new Float32Array(N * 3), delay = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const o = i * 9;
+    const x = view.getInt16(o, true) / 1000;
+    const y = view.getInt16(o + 2, true) / 1000;
+    target.set([x + rr(-0.0035, 0.0035), y + rr(-0.0035, 0.0035), bytes[o + 4] / 255], i * 3);
+    const a = rr(0, Math.PI * 2), rad = rr(0.35, 1.55);
+    start.set([Math.cos(a) * rad, Math.sin(a) * rad * 0.85 + rr(-0.25, 0.45),
+               rr(-0.3, 0.5)], i * 3);
+    color.set([bytes[o + 5] / 255, bytes[o + 6] / 255, bytes[o + 7] / 255], i * 3);
+    delay[i] = bytes[o + 8] / 60;
+  }
+  buffer('aTarget', target, 3);
+  buffer('aStart', start, 3);
+  buffer('aColor', color, 3);
+  buffer('aDelay', delay, 1);
+  ready = true;
+  startAt = performance.now();
+});
 
 let W = 0, H = 0, DPR = 1;
 function resize() {
@@ -316,107 +150,66 @@ function resize() {
   fxCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 addEventListener('resize', resize); resize();
+addEventListener('pointerdown', () => { startAt = performance.now(); });
 
-// ---------------- butterfly + sparkles (2D overlay) ----------------
-const sparkles = [];
-for (let i = 0; i < 240; i++)
-  sparkles.push({ a: rr(0, Math.PI*2), r: rr(0.2, 1.15), s: rr(0.5, 1.6), p: rr(0, 9) });
-
-function drawButterfly(t, unit, cx, cy) {
+const trail = [];
+function drawButterfly(t, unit) {
   const [fxr, fyr] = butterflyPos(t);
   const x = fxr * W, y = fyr * H;
-  if (x > W + 60 || x < -60) return;
-  const s = unit * 0.16;
-  const flap = 0.30 + 0.70 * Math.abs(Math.sin(t * 15));
-  const tilt = Math.sin(t * 2.2) * 0.25;
-  fxCtx.save(); fxCtx.translate(x, y); fxCtx.rotate(tilt);
-  for (const side of [-1, 1]) {
-    // upper wing
-    let g = fxCtx.createLinearGradient(0, 0, side * s * 1.5, -s);
-    g.addColorStop(0, '#7cc4ff'); g.addColorStop(0.55, '#2f8fff'); g.addColorStop(1, '#1450c8');
-    fxCtx.fillStyle = g; fxCtx.beginPath();
-    fxCtx.moveTo(0, 0);
-    fxCtx.bezierCurveTo(side * s * 0.7 * flap, -s * 1.15, side * s * 1.65 * flap, -s * 0.95,
-                        side * s * 1.45 * flap, -s * 0.25);
-    fxCtx.bezierCurveTo(side * s * 1.3 * flap, s * 0.25, side * s * 0.45 * flap, s * 0.18, 0, s * 0.12);
-    fxCtx.closePath(); fxCtx.fill();
-    // lower wing
-    g = fxCtx.createLinearGradient(0, 0, side * s * 1.1, s);
-    g.addColorStop(0, '#5db2ff'); g.addColorStop(1, '#1c63e0');
-    fxCtx.fillStyle = g; fxCtx.beginPath();
-    fxCtx.moveTo(0, s * 0.1);
-    fxCtx.bezierCurveTo(side * s * 0.9 * flap, s * 0.15, side * s * 1.15 * flap, s * 0.85,
-                        side * s * 0.62 * flap, s * 1.05);
-    fxCtx.bezierCurveTo(side * s * 0.25 * flap, s * 1.12, side * s * 0.08, s * 0.55, 0, s * 0.35);
-    fxCtx.closePath(); fxCtx.fill();
-    // pale spots
-    fxCtx.fillStyle = 'rgba(215,238,255,0.9)';
-    for (const [px, py, pr] of [[1.05,-0.62,0.13],[0.72,-0.38,0.09],[0.62,0.62,0.10]]) {
-      fxCtx.beginPath();
-      fxCtx.ellipse(side * px * s * flap, py * s, pr * s, pr * s * 1.3, side * 0.5, 0, Math.PI * 2);
-      fxCtx.fill();
-    }
-    // antenna
-    fxCtx.strokeStyle = '#101828'; fxCtx.lineWidth = Math.max(1.4, s * 0.045);
-    fxCtx.beginPath(); fxCtx.moveTo(0, -s * 0.55);
-    fxCtx.quadraticCurveTo(side * s * 0.35, -s * 1.05, side * s * 0.62, -s * 1.12); fxCtx.stroke();
+  trail.push([x, y, t]);
+  while (trail.length && t - trail[0][2] > 0.9) trail.shift();
+  // sparkle trail
+  for (const [tx, ty, tt] of trail) {
+    const age = t - tt;
+    fxCtx.globalAlpha = Math.max(0, 0.55 - age * 0.6);
+    fxCtx.fillStyle = '#bcd8ff';
+    const s = 2.2 - age * 1.4;
+    if (s > 0.4) fxCtx.fillRect(tx + Math.sin(tt * 40) * 6, ty + Math.cos(tt * 34) * 6, s, s);
   }
-  fxCtx.strokeStyle = '#101828'; fxCtx.lineWidth = Math.max(2.4, s * 0.11);
-  fxCtx.lineCap = 'round'; fxCtx.beginPath();
-  fxCtx.moveTo(0, -s * 0.62); fxCtx.lineTo(0, s * 0.78); fxCtx.stroke();
+  fxCtx.globalAlpha = 1;
+  if (x > W + 80 || x < -80 || !butterflyImg.complete) return;
+  const w = unit * 0.56;
+  const flap = 0.42 + 0.58 * Math.abs(Math.sin(t * 14));
+  const h = w * (butterflyImg.height / butterflyImg.width) * (1.06 - 0.10 * flap);
+  fxCtx.save();
+  fxCtx.translate(x, y);
+  fxCtx.rotate(Math.sin(t * 2.2) * 0.22);
+  fxCtx.drawImage(butterflyImg, -w * flap / 2, -h / 2, w * flap, h);
   fxCtx.restore();
 }
 
-function drawSparkles(t, unit, cx, cy) {
-  if (t > 4.2 && t < 12.6) return;
-  fxCtx.fillStyle = 'rgba(190,205,230,0.75)';
-  for (const sp of sparkles) {
-    const tw = 0.5 + 0.5 * Math.sin(t * 3 + sp.p);
-    if (tw < 0.55) continue;
-    const x = cx + Math.cos(sp.a + t * 0.12) * sp.r * unit;
-    const y = cy - 0.1 * unit + Math.sin(sp.a + t * 0.12) * sp.r * unit * 0.8;
-    fxCtx.globalAlpha = (tw - 0.5) * 1.4;
-    fxCtx.fillRect(x, y, sp.s * 1.8, sp.s * 1.8);
-  }
-  fxCtx.globalAlpha = 1;
-}
-
-// ---------------- frame ----------------
 function draw(t) {
   const [scale, focus] = camera(t);
-  let yaw = 0.10 * Math.sin(t * 0.55) * smooth(3, 5, t);
+  let yaw = 0.09 * Math.sin(t * 0.55) * smooth(3, 5, t);
   if (t > 12) yaw *= 1 - smooth(12, 14, t) * 0.6;
-  // bouquet fills the screen: width ~2.5 units, height ~2.9 units
-  const baseUnit = Math.min(W / 2.38, H / 3.05);
+  const baseUnit = Math.min(W / 2.42, H / 3.15);
   const unit = baseUnit * scale;
   const cx = W / 2, cy = H * 0.50;
-
   gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.uniform1f(U.uTime, t);
-  gl.uniform1f(U.uScale, scale);
-  gl.uniform1f(U.uYaw, yaw);
-  gl.uniform1f(U.uUnit, unit * DPR);
-  gl.uniform1f(U.uPoint, Math.max(2.6, baseUnit * 0.021) * DPR);
-  gl.uniform2f(U.uFocus, focus[0], (focus[1] - 0.02) * 1.16 + 0.02);
-  gl.uniform2f(U.uCenter, cx * DPR, cy * DPR);
-  gl.uniform2f(U.uRes, W * DPR, H * DPR);
-  gl.drawArrays(gl.POINTS, 0, N);
-
+  if (ready) {
+    gl.uniform1f(U.uTime, t);
+    gl.uniform1f(U.uScale, scale);
+    gl.uniform1f(U.uYaw, yaw);
+    gl.uniform1f(U.uUnit, unit * DPR);
+    gl.uniform1f(U.uPoint, Math.max(2.4, baseUnit * 0.0125) * DPR);
+    gl.uniform2f(U.uFocus, focus[0], focus[1]);
+    gl.uniform2f(U.uCenter, cx * DPR, cy * DPR);
+    gl.uniform2f(U.uRes, W * DPR, H * DPR);
+    gl.drawArrays(gl.POINTS, 0, N);
+  }
   fxCtx.clearRect(0, 0, W, H);
-  drawSparkles(t, unit, cx, cy);
-  drawButterfly(t, unit, cx, cy);
+  if (ready) drawButterfly(t, baseUnit);
 }
 
 const params = new URLSearchParams(location.search);
 const frozen = params.has('t') ? parseFloat(params.get('t')) : null;
-let startAt = performance.now();
-addEventListener('pointerdown', () => { startAt = performance.now(); });
 function frame(now) {
-  draw(Math.min((now - startAt) / 1000, DURATION));
+  const t = frozen !== null ? frozen : Math.min((now - startAt) / 1000, DURATION);
+  draw(t);
   requestAnimationFrame(frame);
 }
-if (frozen !== null) draw(frozen); else requestAnimationFrame(frame);
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>
