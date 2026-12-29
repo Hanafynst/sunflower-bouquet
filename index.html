@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Buket Bunga Matahari</title>
+<style>
+  html, body { margin:0; padding:0; background:#000; height:100%; overflow:hidden; }
+  #stage { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#000; }
+  canvas { display:block; background:#000; }
+  #replay {
+    position:fixed; right:14px; bottom:14px; z-index:5;
+    background:rgba(255,255,255,.08); color:#eee; border:1px solid rgba(255,255,255,.25);
+    border-radius:999px; padding:8px 14px; font:14px system-ui, sans-serif; cursor:pointer;
+    opacity:0; pointer-events:none; transition:opacity .4s;
+  }
+  #replay.show { opacity:1; pointer-events:auto; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv"></canvas></div>
+<button id="replay" type="button">Putar lagi</button>
+<script>
+"use strict";
+// Point-cloud sunflower bouquet: particle assembly, blue butterfly orbit,
+// slow push-in to the hero sunflower, then pull back. Same framing and
+// movement as the reference clip; only the flowers changed to sunflowers.
+
+// ---- seeded RNG so every visit looks the same
+let seed = 20261229;
+function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+function rr(a, b) { return a + rnd() * (b - a); }
+function gauss() { return (rnd() + rnd() + rnd() - 1.5) / 1.5; }
+function shade(c, f) { return [Math.min(255, c[0]*f)|0, Math.min(255, c[1]*f)|0, Math.min(255, c[2]*f)|0]; }
+
+// ---- build the point cloud (model space: y up, bouquet centre ~0,0)
+const pts = [];
+function add(x, y, z, c, delay) { pts.push({x, y, z, c, delay,
+  sx: x + gauss()*0.5, sy: y + gauss()*0.35 + rr(-0.1, 0.35), sz: z + gauss()*0.2}); }
+
+function buildWrap() {
+  for (let i = 0; i < 14000; i++) {                       // pink paper cone
+    const v = Math.pow(rnd(), 0.85);
+    const y = 0.18 - v * 1.08;
+    const half = 1.06 * Math.pow(1 - v, 0.92) + 0.10;
+    const x = rr(-half, half);
+    const edge = Math.abs(x) / half;
+    const z = -0.25 + 0.55 * (1 - edge*edge) * (1 - v*0.55);
+    const fold = 0.82 + 0.28 * Math.abs(Math.sin(Math.atan2(x, 1.25 - v) * 7));
+    const base = v > 0.12 ? [196,116,140] : [226,158,176];
+    add(x, y, z, shade(base, fold * rr(0.9, 1.08)), 0.25 + (1-v)*1.05 + rr(0, 0.2));
+  }
+  for (let i = 0; i < 500; i++) {                        // pale back rim
+    const a = rr(0, Math.PI), r = rr(0.82, 1.05);
+    const x = Math.cos(a)*r, y = 0.20 + Math.sin(a)*0.16*r;
+    if (y < 0.24) continue;
+    add(x, y, -0.1 + 0.35*Math.sin(a), shade([238,196,208], rr(0.88,1.05)), 1.7 + rr(0,0.5));
+  }
+  for (let i = 0; i < 2400; i++) {                       // skirt below knot
+    const v = rnd(), y = -0.92 - v*0.34, half = 0.13 + 0.24*v;
+    const x = rr(-half, half);
+    const fold = 0.85 + 0.25*Math.abs(Math.sin(x*22));
+    add(x, y, 0.05 + 0.2*(1-(x/half)*(x/half)), shade([205,128,150], fold*rr(0.9,1.05)), 0.1 + rr(0,0.35));
+  }
+  for (const side of [-1, 1]) for (let i = 0; i < 260; i++) {  // white bow
+    const u = rnd(), ang = side*(0.5 + u*0.75), rad = 0.05 + u*0.20;
+    add(Math.sin(ang)*rad*1.25, -0.90 + Math.cos(ang)*rad*0.55 + rr(-0.035,0.035),
+        0.42, shade([245,240,238], rr(0.82,1)), 0.55 + rr(0,0.35));
+  }
+  for (let i = 0; i < 120; i++)
+    add(rr(-0.07,0.07), rr(-1.06,-0.84), 0.45, shade([240,234,232], rr(0.85,1)), 0.5 + rr(0,0.35));
+}
+
+function sunflower(cx, cy, cz, radius, tiltX, tiltY, delay0, hero) {
+  const cosx = Math.cos(tiltX), sinx = Math.sin(tiltX);
+  const cosy = Math.cos(tiltY), siny = Math.sin(tiltY);
+  function place(lx, ly, lz) {
+    const x = lx*cosy + lz*siny;
+    let z = -lx*siny + lz*cosy;
+    const y = ly*cosx - z*sinx;
+    z = ly*sinx + z*cosx;
+    return [cx+x, cy+y, cz+z];
+  }
+  const nP = hero ? 21 : 17, phase = rr(0, Math.PI*2);
+  for (let i = 0; i < nP; i++) {                          // green sepals
+    const a = phase + i/nP*Math.PI*2 + 0.15;
+    for (let j = 0; j < (hero ? 8 : 5); j++) {
+      const u = rr(0.45, 0.92), w = gauss()*0.05*(1-u*0.5);
+      const [x,y,z] = place((Math.cos(a)*u - Math.sin(a)*w)*radius,
+                            (Math.sin(a)*u + Math.cos(a)*w)*radius, -0.05*radius);
+      add(x, y, z, shade([52,96,44], rr(0.75,1.2)), delay0 + rr(0,0.35));
+    }
+  }
+  const rings = [[0.30, 1.0, nP], [0.28, 0.78, nP-4]];   // petals, 2 rings
+  rings.forEach(([r0, r1, count], ring) => {
+    for (let i = 0; i < count; i++) {
+      const a = phase + (i + ring*0.5)/count*Math.PI*2, lean = rr(-0.06,0.06);
+      const samples = hero ? 72 : 42;
+      for (let j = 0; j < samples; j++) {
+        const u = Math.pow(rnd(), 0.8);
+        const rad = (r0 + (r1-r0)*u) * radius;
+        const width = 0.21*radius*Math.sin(Math.PI*Math.min(u*1.15,1));
+        const off = gauss()*width*0.55, aa = a + lean*u;
+        const lx = Math.cos(aa)*rad - Math.sin(aa)*off;
+        const ly = Math.sin(aa)*rad + Math.cos(aa)*off;
+        const lz = (0.10*Math.sin(u*Math.PI) - 0.05*u)*radius + ring*0.03*radius;
+        const [x,y,z] = place(lx, ly, lz);
+        const base = u < 0.35 ? [232,126,18] : u < 0.75 ? [247,178,22] : [252,205,48];
+        const edge = 1 - 0.25*Math.min(Math.abs(off)/Math.max(width,1e-6),1);
+        add(x, y, z, shade(base, edge*rr(0.88,1.1)), delay0 + 0.15 + u*0.35 + rr(0,0.2));
+      }
+    }
+  });
+  const diskN = hero ? 2100 : 950;                        // brown centre disk
+  for (let i = 0; i < diskN; i++) {
+    const a = rr(0, Math.PI*2), r = 0.34*radius*Math.sqrt(rnd());
+    const lx = Math.cos(a)*r, ly = Math.sin(a)*r;
+    const lz = 0.10*radius*(1-(r/(0.34*radius))**2) + 0.04*radius;
+    const [x,y,z] = place(lx, ly, lz);
+    const ring = r/(0.34*radius);
+    const base = ring > 0.82 ? [146,92,30] : rnd() < 0.16 ? [196,138,52] : [84,48,22];
+    add(x, y, z, shade(base, rr(0.8,1.2)), delay0 + rr(0,0.4));
+  }
+}
+
+function leaf(cx, cy, cz, len, angle, delay0) {
+  for (let i = 0; i < 300; i++) {
+    const u = rnd(), width = 0.30*len*Math.sin(Math.PI*Math.pow(u,0.8));
+    const off = gauss()*width*0.55;
+    add(cx + Math.cos(angle)*u*len - Math.sin(angle)*off,
+        cy + Math.sin(angle)*u*len + Math.cos(angle)*off,
+        cz + 0.03*Math.sin(u*Math.PI), shade([46,92,40], rr(0.7,1.25)), delay0 + rr(0,0.4));
+  }
+}
+
+function buildDome() {
+  for (let i = 0; i < 9500; i++) {                        // foliage filler
+    const a = rr(0, Math.PI*2), r = Math.sqrt(rnd());
+    const x = Math.cos(a)*r*1.08, y = 0.55 + Math.sin(a)*r*0.66;
+    if (y < 0.10) continue;
+    const base = rnd() < 0.75 ? [44,78,36] : [96,66,30];
+    add(x, y, -0.32 + 0.25*(1-r), shade(base, rr(0.65,1.2)), 1.95 + rr(0,0.6));
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = rr(0, Math.PI*2), r = rr(0.55, 0.95);
+    leaf(Math.cos(a)*r*0.95, 0.52 + Math.sin(a)*r*0.55, -0.15,
+         rr(0.28,0.42), a + rr(-0.5,0.5), 2.0);
+  }
+  const flowers = [[0, 0.60, 0.42, 0.54, true]];
+  for (const [count, dist, rad, z] of [[5,0.55,0.40,0.20],[7,0.84,0.34,0.02],[7,0.99,0.29,-0.16]]) {
+    for (let i = 0; i < count; i++) {
+      const a = i/count*Math.PI*2 + rr(-0.14,0.14) + dist;
+      let cy = 0.55 + Math.sin(a)*dist*0.62;
+      if (cy < 0.08) cy = 0.08 + rr(0,0.08);
+      flowers.push([Math.cos(a)*dist*0.98, cy, z + rr(-0.04,0.04), rad*rr(0.88,1.12), false]);
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = rr(0, Math.PI*2), d = rr(0.35,0.9);
+    flowers.push([Math.cos(a)*d, 0.52 + Math.sin(a)*d*0.6, rr(-0.05,0.15), rr(0.15,0.2), false]);
+  }
+  for (const [cx, cy, cz, rad, hero] of flowers)
+    sunflower(cx, cy, cz, rad, (cy-0.52)*0.5, -cx*0.55,
+              2.05 + (0.5-cz)*0.7 + rr(0,0.3), hero);
+}
+
+buildWrap(); buildDome();
+pts.sort((a,b) => a.z - b.z);                            // painter order
+
+// ---- motion helpers
+function smooth(a, b, x) { const t = Math.min(Math.max((x-a)/(b-a),0),1); return t*t*(3-2*t); }
+function keyframe(t, keys) {
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 0; i < keys.length-1; i++) {
+    const [t0,v0] = keys[i], [t1,v1] = keys[i+1];
+    if (t <= t1) { const s = smooth(t0,t1,t);
+      return Array.isArray(v0) ? v0.map((v,j) => v + (v1[j]-v)*s) : v0 + (v1-v0)*s; }
+  }
+  return keys[keys.length-1][1];
+}
+const DURATION = 15.5;
+function camera(t) {
+  const scale = keyframe(t, [[0,1],[6,1],[8.6,3.05],[12,3.2],[14,1],[15.5,1]]);
+  const focus = keyframe(t, [[0,[0,-0.05]],[6,[0,-0.05]],[8.6,[0,0.55]],
+                             [10.5,[0.05,0.52]],[12,[-0.04,0.55]],[14,[0,-0.05]],[15.5,[0,-0.05]]]);
+  return [scale, focus];
+}
+function butterflyPos(t) {
+  const [x,y] = keyframe(t, [[0,[38,150]],[1,[185,335]],[2.2,[335,130]],[3.4,[390,95]],
+    [4.6,[330,70]],[5.8,[430,85]],[6.8,[520,60]],[12.4,[520,60]],[13.2,[70,105]],
+    [14.2,[185,95]],[15.5,[255,80]]]);
+  return [x, y + Math.sin(t*7)*4];
+}
+
+// ---- code strip (bottom, like the reference layout)
+const CODE = [
+"const bouquet = new PointCloud();",
+"wrap.cone({ paper: 'pink', folds: 7 });",
+"for (const head of dome.heads) {",
+"  sunflower(head, { petals: 21,",
+"    disk: '#543016', petal: '#f7b216' });",
+"}",
+"butterfly.orbit(bouquet, { color: 'blue' });",
+"camera.pushIn(heroFlower, 2.6);",
+"camera.hold(3.4); camera.pullBack();",
+"particles.assemble({ stagger: 0.6 });",
+"ribbon.bow({ color: '#f5f0ee' });",
+"leaves.tuck(dome, { count: 16 });",
+"render(bouquet, { background: '#000' });",
+"// bunga matahari untuk istriku",
+"sunflower.bloom({ ring: 2, seed: 2026 });",
+"point.size = 3; point.shape = 'square';",
+"yaw.sway(0.10); sparkle.dust(260);",
+"timeline.play(15.5); // detik",
+];
+
+// ---- canvas setup: fixed 478x850 stage, scaled to fit the phone
+const W = 478, H = 850;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let viewScale = 1;
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  viewScale = Math.min(innerWidth / W, innerHeight / H);
+  cv.style.width = (W*viewScale) + 'px';
+  cv.style.height = (H*viewScale) + 'px';
+  cv.width = Math.round(W*viewScale*dpr);
+  cv.height = Math.round(H*viewScale*dpr);
+  ctx.setTransform(viewScale*dpr, 0, 0, viewScale*dpr, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+function drawButterfly(t) {
+  const [x, y] = butterflyPos(t);
+  if (x > W+40 || x < -40) return;
+  const flap = 0.35 + 0.65*Math.abs(Math.sin(t*16)), s = 25;
+  for (const side of [-1,1]) {
+    for (const [dy, ln, wd, col] of [[-0.45,1.15,0.62,'#409cff'],[0.42,0.85,0.5,'#266eeb']]) {
+      const tipx = x + side*ln*s*flap, tipy = y + dy*s;
+      ctx.fillStyle = col; ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(tipx, tipy - wd*s*0.5);
+      ctx.lineTo(tipx + side*0.25*s*flap, tipy + wd*s*0.35);
+      ctx.lineTo(x + side*0.18*s, y + wd*s*0.55);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = '#bee1ff'; ctx.beginPath();
+    ctx.ellipse(x + side*0.62*s*flap, y - 0.42*s, 3, 4.5, 0, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.strokeStyle = '#121828'; ctx.lineWidth = 3; ctx.beginPath();
+  ctx.moveTo(x, y - 0.55*s); ctx.lineTo(x, y + 0.7*s); ctx.stroke();
+}
+
+function draw(t) {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  const [scale, [fx, fy]] = camera(t);
+  let yaw = 0.10*Math.sin(t*0.55)*smooth(3,5,t);
+  if (t > 12) yaw *= 1 - smooth(12,14,t)*0.6;
+  const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+  const unit = 185*scale, cx = W/2, cys = 305;
+  const psize = Math.max(2.4, 3.4*(0.8 + 0.35*scale));
+  let lastColor = '';
+  for (const p of pts) {
+    const u = Math.min(Math.max((t - p.delay)/0.6, 0), 1);
+    if (u <= 0) continue;
+    const e = u*u*(3-2*u);
+    let x = p.sx + (p.x - p.sx)*e, y = p.sy + (p.y - p.sy)*e, z = p.sz + (p.z - p.sz)*e;
+    x += 0.006*Math.sin(t*1.6 + p.y*2.2)*u;
+    y += 0.004*Math.sin(t*1.3 + p.x*2.0)*u;
+    const rx = x*cyaw + z*syaw, rz = -x*syaw + z*cyaw;
+    const persp = 1 + rz*0.10;
+    const sx = cx + (rx - fx)*unit*persp;
+    const sy = cys - (y - fy)*unit*persp;
+    if (sx < -6 || sx > W+6 || sy < -6 || sy > 568) continue;
+    const fade = Math.min(Math.max(u*1.6, 0.35), 1);
+    const col = `rgb(${(p.c[0]*fade)|0},${(p.c[1]*fade)|0},${(p.c[2]*fade)|0})`;
+    if (col !== lastColor) { ctx.fillStyle = col; lastColor = col; }
+    ctx.fillRect(sx - psize/2, sy - psize/2, psize, psize);
+  }
+  drawButterfly(t);
+  // code strip
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 562, W, H-562);
+  ctx.font = '11px ui-monospace, Menlo, monospace';
+  const start = Math.floor(t*2) % CODE.length;
+  for (let i = 0; i < 19; i++) {
+    const y = 585 + i*14;
+    ctx.fillStyle = '#5a5a5a'; ctx.fillText(String(start+i+1).padStart(3), 14, y);
+    ctx.fillStyle = '#a5a5a5'; ctx.fillText(CODE[(start+i) % CODE.length], 48, y);
+  }
+}
+
+// ---- playback ( ?t=5 freezes a frame, handy for checking )
+const params = new URLSearchParams(location.search);
+const frozen = params.has('t') ? parseFloat(params.get('t')) : null;
+let startAt = performance.now();
+const replayBtn = document.getElementById('replay');
+replayBtn.onclick = () => { startAt = performance.now(); replayBtn.classList.remove('show'); };
+function frame(now) {
+  const t = Math.min((now - startAt)/1000, DURATION);
+  draw(t);
+  if (t >= DURATION) replayBtn.classList.add('show');
+  requestAnimationFrame(frame);
+}
+if (frozen !== null) draw(frozen); else requestAnimationFrame(frame);
+</script>
+</body>
+</html>
